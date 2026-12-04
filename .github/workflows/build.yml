@@ -242,7 +242,7 @@ jobs:
               - `autocore` SoC 与温度监控
               - 原生 ImmortalWrt 通用主题（Bootstrap，纯 HTTP，简体中文）
               - 完整 `apk` 软件源配置与常用 `kmod-*` 内核模块（方便后续在软件包中直接安装常用软件）
-            - **默认网口**: `lan1` 为 WAN，`lan2 / lan3 / lan4` 为 LAN（管理地址 `http://192.168.1.1`）
+            - **默认网口与管理**: `lan1` 为 WAN，`lan2 / lan3 / lan4` 为 LAN，管理地址 `http://192.168.6.1`，默认密码 `password`
 
             ### 刷机说明
             - 在现有 PonWrt 后台「系统 -> 备份与升级」中直接刷入 `*-hg5585f-cu-squashfs-sysupgrade.itb` 即可。
