@@ -77,11 +77,11 @@ jobs:
             sudo apt-get update -o Acquire::Retries=5 && \
             sudo apt-get install -y --no-install-recommends --fix-missing -o Acquire::Retries=5 \
               asciidoc autoconf automake autopoint binutils bison build-essential \
-              bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+              bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves flex gawk \
               gettext git g++-multilib gcc-multilib gperf help2man intltool \
               libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
               libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
-              libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+              libtool libyaml-dev lld llvm ninja-build p7zip-full pahole patch pkgconf \
               python3 python3-docutils python3-pip python3-ply python3-pyelftools \
               qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
               uglifyjs unzip wget xmlto xxd zlib1g-dev zstd && exit 0
@@ -155,7 +155,10 @@ jobs:
 
           echo "=== Verifying final .config ==="
           grep -qx "CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5585f-cu=y" .config
-          for pkg in luci-theme-bootstrap luci-app-airoha-npu autocore kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware apk-openssl dnsmasq-full luci-app-package-manager; do
+          for sym in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES CONFIG_KERNEL_KPROBES CONFIG_KERNEL_BPF_EVENTS CONFIG_KERNEL_CGROUP_BPF CONFIG_KERNEL_XDP_SOCKETS; do
+            grep -qx "${sym}=y" .config || { echo "ERROR: Missing required kernel option: ${sym}" >&2; exit 1; }
+          done
+          for pkg in luci-theme-bootstrap luci-app-airoha-npu autocore kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware apk-openssl dnsmasq-full luci-app-package-manager kmod-sched-core kmod-sched-bpf kmod-xdp-sockets-diag kmod-veth kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-nft-queue kmod-wireguard; do
             grep -qx "CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: Missing required package: ${pkg}" >&2; exit 1; }
           done
 
