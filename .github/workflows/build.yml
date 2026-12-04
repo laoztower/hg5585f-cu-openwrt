@@ -1,0 +1,278 @@
+name: Build Pure ImmortalWrt (HG5585F CU)
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: '发布固件到 GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+      cache_mode:
+        description: '编译缓存模式'
+        required: false
+        default: '使用缓存'
+        type: choice
+        options:
+          - '使用缓存'
+          - '重新编译'
+          - '不使用缓存'
+      upstream_ref:
+        description: '上游 wuziwei 仓库分支或 Commit (默认 master)'
+        required: false
+        default: 'master'
+        type: string
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'configs/**'
+      - 'files/**'
+      - 'scripts/**'
+      - '.github/workflows/build.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM_REPO: https://github.com/wuziwei/ponwrt-ZN504-HG5585F.git
+  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
+  CCACHE_MAXSIZE: 4G
+  CCACHE_DIR: ${{ github.workspace }}/src/.ccache
+  BUILD_CACHE_PREFIX: hg5585f-cu-pure
+
+jobs:
+  build:
+    name: Build HG5585F CU (Pure OpenWrt + WiFi + NPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+      actions: write
+
+    outputs:
+      cache_prefix: ${{ steps.cache-meta.outputs.prefix }}
+      cache_key: ${{ steps.cache-meta.outputs.key }}
+
+    steps:
+      - name: Checkout overlay repository
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo docker image prune --all --force 2>/dev/null || true
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -o Acquire::Retries=5 && \
+            sudo apt-get install -y --no-install-recommends --fix-missing -o Acquire::Retries=5 \
+              asciidoc autoconf automake autopoint binutils bison build-essential \
+              bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+              gettext git g++-multilib gcc-multilib gperf help2man intltool \
+              libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+              libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+              libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+              python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+              qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+              uglifyjs unzip wget xmlto xxd zlib1g-dev zstd && exit 0
+            echo "apt-get attempt $attempt failed, retrying..." >&2
+            sleep 5
+          done
+          exit 1
+
+      - name: Clone upstream wuziwei/ponwrt-ZN504-HG5585F
+        id: upstream
+        run: |
+          REF="${{ github.event.inputs.upstream_ref || 'master' }}"
+          git clone --depth 1 --branch "$REF" "$UPSTREAM_REPO" src
+          SHA=$(git -C src rev-parse --short HEAD)
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Cloned upstream at ${REF} (${SHA})"
+
+      - name: Apply pure-OpenWrt subtraction (pre-feeds)
+        run: |
+          bash overlay/scripts/strip-ponwrt.sh pre-feeds src overlay
+
+      - name: Compute build cache key
+        id: cache-meta
+        run: |
+          echo "prefix=${BUILD_CACHE_PREFIX}" >> "$GITHUB_OUTPUT"
+          HASH=$(sha256sum overlay/configs/hg5585f-cu.config src/feeds.conf.default | sha256sum | cut -c1-16)
+          echo "key=${BUILD_CACHE_PREFIX}-${{ steps.upstream.outputs.sha }}-${HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Update and install feeds (without PON feeds)
+        working-directory: src
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply post-feeds integrations (autocore temp + LuCI flash fix)
+        run: |
+          bash overlay/scripts/strip-ponwrt.sh post-feeds src overlay
+
+      - name: Restore Build Cache
+        id: cache-restore
+        if: (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            src/.ccache
+            src/staging_dir/host*
+            src/staging_dir/tool*
+          key: ${{ steps.cache-meta.outputs.key }}
+          restore-keys: |
+            ${{ env.BUILD_CACHE_PREFIX }}-
+
+      - name: Prepare Restored Build Cache
+        working-directory: src
+        if: (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-matched-key != ''
+        run: |
+          find ./staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
+            find "$DIR" -type f -exec touch {} +
+          done
+          mkdir -p ./tmp
+          echo "1" > ./tmp/.build
+          echo "Restored build cache: ${{ steps.cache-restore.outputs.cache-matched-key }}"
+
+      - name: Configure for FiberHome HG5585F CU
+        working-directory: src
+        run: |
+          cp ../overlay/configs/hg5585f-cu.config .config
+          if [ "${{ github.event.inputs.cache_mode || '使用缓存' }}" != "不使用缓存" ]; then
+            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          fi
+          make defconfig
+
+          echo "=== Verifying final .config ==="
+          grep -qx "CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5585f-cu=y" .config
+          for pkg in luci-theme-bootstrap luci-app-airoha-npu autocore kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware apk-openssl dnsmasq-full luci-app-package-manager; do
+            grep -qx "CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: Missing required package: ${pkg}" >&2; exit 1; }
+          done
+
+          # 确保光通讯与 HTTPS/多余主题全部未启用
+          if grep -E "^CONFIG_PACKAGE_(luci-app-pon|airoha-pond|airoha-ponctl|kmod-airoha-xpon|kmod-airoha-paged-bosa|luci-ssl|luci-ssl-openssl|px5g-openssl|uhttpd-mod-tls|luci-theme-argon|luci-theme-footstrap|honk|luci-app-honk|tailscale|rtp2httpd)=y$" .config; then
+            echo "ERROR: Unwanted package leaked into .config!" >&2
+            exit 1
+          fi
+          echo "Config verification passed!"
+
+      - name: Download package sources
+        working-directory: src
+        run: make download -j"$(nproc)"
+
+      - name: Clear ccache for full recompile
+        working-directory: src
+        if: github.event.inputs.cache_mode == '重新编译'
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -C || true
+
+      - name: Compile firmware
+        working-directory: src
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/src/.ccache
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Save Build Cache
+        if: success() && (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            src/.ccache
+            src/staging_dir/host*
+            src/staging_dir/tool*
+          key: ${{ steps.cache-meta.outputs.key }}
+
+      - name: Organize firmware artifacts
+        run: |
+          mkdir -p output
+          find src/bin/targets/airoha/an7581/ -maxdepth 1 -type f \
+            \( -name "*hg5585f-cu*sysupgrade.itb" -o -name "*hg5585f-cu*recovery.itb" -o -name "*hg5585f-cu*.manifest" \) \
+            -exec cp {} output/ \;
+
+          # 打包本次编译生成的目标 kmods (便于日后离线安装匹配的内核模块)
+          if [ -d src/bin/targets/airoha/an7581/packages ]; then
+            tar -czf output/kmods-airoha-an7581-hg5585f-cu.tar.gz -C src/bin/targets/airoha/an7581 packages
+          fi
+
+          cd output
+          for f in *; do
+            [ -f "$f" ] && sha256sum "$f" > "${f}.sha256"
+          done
+          echo "=== Output Files ==="
+          ls -lh
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HG5585F-CU-Pure-ImmortalWrt
+          path: output/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event.inputs.upload_release != 'false'
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v${{ github.run_number }}-${{ steps.upstream.outputs.sha }}
+          name: HG5585F CU 纯净 ImmortalWrt (去光通讯 / Wi-Fi 6 + NPU) #${{ github.run_number }}
+          body: |
+            ## FiberHome HG5585F 联通版 (CU) 纯净版 ImmortalWrt
+
+            - **上游源码基线**: `wuziwei/ponwrt-ZN504-HG5585F@${{ steps.upstream.outputs.sha }}`
+            - **已去除**: 全部光通讯（PON 驱动/服务/LuCI/DTS 节点）、LuCI HTTPS、所有第三方代理/VPN/IPTV/魔改主题
+            - **已保留**:
+              - MT7916D Wi-Fi 6 完整驱动、EEPROM 校准读取与四核中断亲和性优化
+              - Airoha AN7581 NPU / PPE 硬件流卸载（默认开启）+ `luci-app-airoha-npu` 状态页
+              - `autocore` SoC 与温度监控
+              - 原生 ImmortalWrt 通用主题（Bootstrap，纯 HTTP，简体中文）
+              - 完整 `apk` 软件源配置与常用 `kmod-*` 内核模块（方便后续在软件包中直接安装常用软件）
+            - **默认网口**: `lan1` 为 WAN，`lan2 / lan3 / lan4` 为 LAN（管理地址 `http://192.168.1.1`）
+
+            ### 刷机说明
+            - 在现有 PonWrt 后台「系统 -> 备份与升级」中直接刷入 `*-hg5585f-cu-squashfs-sysupgrade.itb` 即可。
+            - **首次从带光猫功能的 PonWrt 切换过来时，建议取消勾选“保留配置”**，避免旧版 PON/Vantage/IPTV 残余配置冲突。
+          files: output/*
+
+  cache-rollover:
+    name: Roll build cache generations
+    needs: build
+    if: always() && needs.build.result == 'success' && (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Clean old build caches
+        env:
+          BUILD_CACHE_PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          BUILD_CACHE_KEY: ${{ needs.build.outputs.cache_key }}
+        run: |
+          set -euo pipefail
+          CURRENT=$(gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_KEY" \
+            --ref "$GITHUB_REF" --limit 100 --json key --jq '.[].key')
+          if ! grep -qxF "$BUILD_CACHE_KEY" <<< "$CURRENT"; then
+            exit 0
+          fi
+          gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_PREFIX-" \
+            --ref "$GITHUB_REF" --limit 100 --json id,key \
+            --jq '.[] | [.id, .key] | @tsv' |
+            while IFS=$'\t' read -r CACHE_ID CACHE_KEY; do
+              [ -n "$CACHE_ID" ] || continue
+              [ "$CACHE_KEY" = "$BUILD_CACHE_KEY" ] && continue
+              gh cache delete "$CACHE_ID" --repo "$GH_REPO" || true
+            done

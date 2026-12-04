@@ -1,0 +1,28 @@
+#!/bin/sh
+
+# 1. 默认启用 Firewall4 硬件流卸载 (Airoha AN7581 NPU/PPE 硬件加速)
+uci -q batch <<'UCIEOF'
+set firewall.@defaults[0].flow_offloading='1'
+set firewall.@defaults[0].flow_offloading_hw='1'
+commit firewall
+UCIEOF
+
+# 2. 确保 LuCI 使用 ImmortalWrt 通用默认主题 (Bootstrap) 且为纯 HTTP
+uci -q batch <<'UCIEOF'
+set luci.main.mediaurlbase='/luci-static/bootstrap'
+commit luci
+set uhttpd.main.redirect_https='0'
+commit uhttpd
+UCIEOF
+
+# 3. 预置中国标准时间 (Asia/Shanghai)
+uci -q batch <<'UCIEOF'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+commit system
+UCIEOF
+
+# 4. 确保网络与无线亲和性脚本具备可执行权限
+chmod +x /usr/libexec/mt7916-cpu-affinity.sh /etc/hotplug.d/net/99-mt7916-cpu-affinity /usr/libexec/hg5585f-irq-tuning.sh 2>/dev/null || true
+
+exit 0
