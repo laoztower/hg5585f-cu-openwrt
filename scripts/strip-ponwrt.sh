@@ -173,7 +173,7 @@ PYEOF
     # 8. 恢复发行版名称为原生 ImmortalWrt (软件源保持官方 downloads.immortalwrt.org/snapshots)
     sed -i 's/VERSION_DIST),PonWrt)/VERSION_DIST),ImmortalWrt)/' "$SRC_DIR/include/version.mk"
 
-    # 9. 设置默认管理 IP 为 192.168.6.1，默认 root 密码为 password (重置出厂设置后亦保持生效)
+    # 9. 设置默认主机名为 ImmortalWrt、默认管理 IP 为 192.168.6.1、默认 root 密码为 password
     python3 - "$SRC_DIR/package/base-files/files/bin/config_generate" "$SRC_DIR/package/base-files/files/etc/shadow" <<'PYEOF'
 import pathlib, subprocess, sys
 
@@ -181,17 +181,19 @@ cfg_gen = pathlib.Path(sys.argv[1])
 text = cfg_gen.read_text(encoding="utf-8")
 assert '"192.168.1.1"' in text, 'Default LAN IP "192.168.1.1" not found in config_generate'
 text = text.replace('"192.168.1.1"', '"192.168.6.1"', 1)
+text = text.replace("hostname='ponwrt'", "hostname='ImmortalWrt'", 1)
 cfg_gen.write_text(text, encoding="utf-8")
-print("Updated default LAN IP to 192.168.6.1 in config_generate.")
+print("Updated default LAN IP to 192.168.6.1 and hostname to ImmortalWrt in config_generate.")
 
 shadow_path = pathlib.Path(sys.argv[2])
 pw_hash = subprocess.check_output(["openssl", "passwd", "-6", "password"], text=True).strip()
 assert pw_hash.startswith("$6$"), f"Unexpected hash format: {pw_hash}"
-shadow = shadow_path.read_text(encoding="utf-8")
-assert shadow.startswith("root:::"), "Unexpected root entry in package/base-files/files/etc/shadow"
-shadow = shadow.replace("root:::", f"root:{pw_hash}:", 1)
-shadow_path.write_text(shadow, encoding="utf-8")
-print("Updated default root password to 'password' in base-files/etc/shadow.")
+lines = shadow_path.read_text(encoding="utf-8").splitlines()
+assert lines and lines[0] == "root:::0:99999:7:::", f"Unexpected root shadow line: {lines[0] if lines else ''}"
+lines[0] = f"root:{pw_hash}:20000:0:99999:7:::"
+assert len(lines[0].split(":")) == 9 and lines[0].split(":")[2] == "20000"
+shadow_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("Updated default root password to 'password' (9-field shadow entry verified).")
 PYEOF
 
     echo "=== [pre-feeds] Done ==="
