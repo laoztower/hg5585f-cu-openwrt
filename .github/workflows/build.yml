@@ -27,9 +27,9 @@ on:
       - main
       - master
     paths:
-      - 'configs/**'
+      - 'configs/hg5585f-cu.config'
       - 'files/**'
-      - 'scripts/**'
+      - 'scripts/strip-ponwrt.sh'
       - '.github/workflows/build.yml'
 
 concurrency:
