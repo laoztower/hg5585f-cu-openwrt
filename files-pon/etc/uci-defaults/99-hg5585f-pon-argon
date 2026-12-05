@@ -1,0 +1,43 @@
+#!/bin/sh
+
+# 1. 默认启用 Firewall4 硬件流卸载 (Airoha AN7581 NPU/PPE 硬件加速)
+uci -q batch <<'UCIEOF'
+set firewall.@defaults[0].flow_offloading='1'
+set firewall.@defaults[0].flow_offloading_hw='1'
+commit firewall
+UCIEOF
+
+# 2. 设为默认 Argon 主题且为纯 HTTP
+uci -q batch <<'UCIEOF'
+set luci.themes.Argon='/luci-static/argon'
+set luci.main.mediaurlbase='/luci-static/argon'
+commit luci
+set uhttpd.main.redirect_https='0'
+commit uhttpd
+UCIEOF
+
+# 3. 预置中国标准时间 (Asia/Shanghai)
+uci -q batch <<'UCIEOF'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+commit system
+UCIEOF
+
+# 4. 升级保留光猫认证配置路径 (/etc/config/pon 等)
+SYSUPGRADE_CONF="/etc/sysupgrade.conf"
+for path in "/etc/config/pon" "/etc/fiberhome_pon_backup.uci" "/etc/fiberhome_pon_info.txt"; do
+	if ! grep -qxF "$path" "$SYSUPGRADE_CONF" 2>/dev/null; then
+		echo "$path" >> "$SYSUPGRADE_CONF"
+	fi
+done
+
+# 5. 确保脚本权限
+chmod +x \
+	/usr/libexec/mt7916-cpu-affinity.sh \
+	/etc/hotplug.d/net/99-mt7916-cpu-affinity \
+	/usr/libexec/hg5585f-irq-tuning.sh \
+	/usr/libexec/airoha-pon-debug \
+	/usr/sbin/backup-fiberhome-pon.sh \
+	/usr/sbin/restore-fiberhome-pon.sh 2>/dev/null || true
+
+exit 0
