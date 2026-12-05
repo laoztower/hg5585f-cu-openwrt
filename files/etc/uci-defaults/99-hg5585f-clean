@@ -22,7 +22,28 @@ set system.@system[0].zonename='Asia/Shanghai'
 commit system
 UCIEOF
 
-# 4. 确保网络与无线亲和性脚本具备可执行权限
+# 4. 低内存优化: 将重型按需模块移出开机自动加载列表 (/etc/modules.d.ondemand/),
+#    保留全部 .ko 与 apk 依赖登记，使用 Docker/KSMBD/NFS/Btrfs/VPN 时由内核按需自动 modprobe
+mkdir -p /etc/modules.d.ondemand
+for m in \
+	01-keys-encrypted 01-keys-trusted 10-tpm 13-vxlan 20-fs-exportfs 20-zram \
+	28-fs-netfs 30-dm 30-dnsresolver 30-fs-btrfs 30-fs-cifs 30-fs-f2fs \
+	30-fs-nfs-common 30-loop 30-ovpn-backports 31-fs-nfs-common-rpcsec 31-oid-registry \
+	32-ip6-tunnel 32-l2tp 32-sit 34-dummy 34-ifb 39-gre 39-gre6 \
+	40-fs-nfs 40-fs-nfsd 41-fs-ksmbd 41-fs-nfs-v3 41-fs-nfs-v4 \
+	42-ip6tables 43-ipt-nat6 49-ipt-ipset 70-ikconfig 80-fs-ntfs3 80-fuse \
+	99-net-selftests br-netfilter ipt-conntrack ipt-conntrack-extra ipt-core \
+	ipt-extra ipt-nat ipt-nfqueue ipt-physdev ipt-tproxy nf-ipt nf-ipt6 \
+	nf-nathelper-amanda nf-nathelper-broadcast nf-nathelper-extra nf-nathelper-h323 \
+	nf-nathelper-irc nf-nathelper-netbios nf-nathelper-pptp nf-nathelper-sane \
+	nf-nathelper-sip nf-nathelper-snmp nf-nathelper-tftp \
+	mppe pppol2tp wireguard lib-raid6 lib-xor lib-zstd lib-lzo \
+	usb-net usb-net-asix usb-net-asix-ax88179 usb-net-cdc-ether usb-net-cdc-ncm usb-net-rndis usb-net-rtl8152
+do
+	[ -f "/etc/modules.d/$m" ] && mv -f "/etc/modules.d/$m" "/etc/modules.d.ondemand/$m"
+done
+
+# 5. 确保网络与无线亲和性脚本具备可执行权限
 chmod +x /usr/libexec/mt7916-cpu-affinity.sh /etc/hotplug.d/net/99-mt7916-cpu-affinity /usr/libexec/hg5585f-irq-tuning.sh 2>/dev/null || true
 
 exit 0

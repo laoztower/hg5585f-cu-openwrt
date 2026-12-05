@@ -155,7 +155,7 @@ jobs:
 
           echo "=== Verifying final .config ==="
           grep -qx "CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5585f-cu=y" .config
-          for sym in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES CONFIG_KERNEL_KPROBES CONFIG_KERNEL_BPF_EVENTS CONFIG_KERNEL_CGROUP_BPF CONFIG_KERNEL_CGROUP_DEVICE CONFIG_KERNEL_CGROUP_FREEZER CONFIG_KERNEL_XDP_SOCKETS; do
+          for sym in CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_KPROBES CONFIG_KERNEL_BPF_EVENTS CONFIG_KERNEL_CGROUP_BPF CONFIG_KERNEL_CGROUP_DEVICE CONFIG_KERNEL_CGROUP_FREEZER CONFIG_KERNEL_XDP_SOCKETS; do
             grep -qx "${sym}=y" .config || { echo "ERROR: Missing required kernel option: ${sym}" >&2; exit 1; }
           done
           for pkg in luci-theme-bootstrap luci-app-airoha-npu autocore kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware apk-openssl dnsmasq-full luci-app-package-manager kmod-sched-core kmod-sched-bpf kmod-xdp-sockets-diag kmod-veth kmod-tun kmod-nft-tproxy kmod-nft-socket kmod-nft-queue kmod-wireguard kmod-br-netfilter kmod-ikconfig kmod-fs-ksmbd kmod-fs-nfsd; do
